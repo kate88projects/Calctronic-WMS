@@ -626,12 +626,7 @@
                     }
                     else {
                         if (result.data && result.data.emergencyDetails && result.data.emergencyDetails.length > 0) {
-                            generateErrorExcelFile(originalFileContent, result.data);
-                            Swal.fire({
-                                icon: 'warning',
-                                title: "Validation Issues Found",
-                                text: "Review on returned file and fix errors."
-                            });
+                            generateImportResultFiles(originalFileContent, excelData, result.data);
                         } else {
                             Swal.fire({
                                 icon: 'error',
@@ -651,30 +646,34 @@
             });
         }
 
-        function generateErrorExcelFile(buffer, errorData) {
+        async function buildItemsWorkbook(buffer, keepRows, errorByRow) {
             const workbook = new ExcelJS.Workbook();
-            workbook.xlsx.load(buffer).then(() => {
-                var worksheet = workbook.worksheets[0];
-                var headerRowNumber = -1;
-                for (let r = 1; r <= 50; r++) {
-                    if (headerText(worksheet.getCell(`A${r}`)) === "item code") {
-                        headerRowNumber = r;
-                        break;
-                    }
-                }
+            await workbook.xlsx.load(buffer);
+            const worksheet = workbook.worksheets[0];
 
-                if (headerRowNumber === -1) {
-                    alert("Header 'item code' not found");
-                    return;
+            let headerRowNumber = -1;
+            for (let r = 1; r <= 50; r++) {
+                if (headerText(worksheet.getCell(`A${r}`)) === "item code") {
+                    headerRowNumber = r;
+                    break;
                 }
+            }
+            if (headerRowNumber === -1) {
+                throw new Error("Header 'item code' not found");
+            }
 
+            const keep = new Set(keepRows);
+            for (let r = worksheet.rowCount; r > headerRowNumber; r--) {
+                if (!keep.has(r)) worksheet.spliceRows(r, 1);
+            }
+
+            if (errorByRow) {
                 let lastCol = 1;
                 for (let c = 1; c <= 20; c++) {
                     const h = headerText(worksheet.getRow(headerRowNumber).getCell(c));
                     if (h !== "" && h !== "error message") lastCol = c;
                 }
                 const errCol = lastCol + 1;
-
                 const setStyle = (cell, props) => {
                     cell.style = Object.assign({}, cell.style, props);
                 };
@@ -690,34 +689,84 @@
                 };
                 const errorFont = { name: 'Calibri', size: 10, color: { argb: "FF9C0006" } };
 
-                errorData.emergencyDetails.forEach(dtl => {
-                    if (dtl.errorMsg) {
-                        const rowNumber = dtl.excelRow;
-                        const cell = worksheet.getCell(rowNumber, errCol);
-                        cell.value = dtl.errorMsg;
-                        setStyle(cell, { fill: errorFill, font: errorFont });
+                keepRows.forEach((originalRow, i) => {
+                    const dtl = errorByRow.get(originalRow);
+                    const rowNumber = headerRowNumber + 1 + i;
 
-                        (dtl.errorFields || []).forEach(field => {
-                            const col = field === "Qty" ? "B" : "A";
-                            setStyle(worksheet.getCell(`${col}${rowNumber}`), { fill: errorFill });
-                        });
-                    }
+                    const cell = worksheet.getCell(rowNumber, errCol);
+                    cell.value = dtl.errorMsg;
+                    setStyle(cell, { fill: errorFill, font: errorFont });
+
+                    (dtl.errorFields || []).forEach(field => {
+                        const col = field === "Qty" ? "B" : "A";
+                        setStyle(worksheet.getCell(`${col}${rowNumber}`), { fill: errorFill });
+                    });
                 });
 
                 worksheet.getColumn(errCol).width = 60;
+            }
 
-                workbook.xlsx.writeBuffer().then(function(buffer) {
-                    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.download = `EmergencyJO_Errors_${new Date().toISOString().slice(0,10)}.xlsx`;
-                    link.click();
-                    URL.revokeObjectURL(link.href);
+            //return same design for each cell
+            worksheet.eachRow(row => {
+                row.eachCell(cell => {
+                    const size = row.number > headerRowNumber ? { size: 10 } : {};
+                    cell.style = Object.assign({}, cell.style, { font: Object.assign({}, cell.font, { name: 'Calibri' }, size) });
+                    if (cell.value && cell.value.richText) {
+                        cell.value = { richText: cell.value.richText.map(t => ({ text: t.text, font: Object.assign({}, t.font, { name: 'Calibri' }) })) };
+                    }
                 });
-
-            }).catch(err => {
-                console.error("Error loading workbook:", err);
             });
+
+            return workbook.xlsx.writeBuffer();
+        }
+
+        function downloadWorkbook(buffer, fileName) {
+            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = fileName;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }
+
+        //return the failed items (with error msg) and the items without error as two files
+        async function generateImportResultFiles(buffer, excelData, errorData) {
+            const failedByRow = new Map();
+            errorData.emergencyDetails.forEach(dtl => {
+                if (dtl.errorMsg) failedByRow.set(dtl.excelRow, dtl);
+            });
+
+            const sentRows = excelData.EmergencyDetails.map(d => d.ExcelRow);
+            const failedRows = sentRows.filter(r => failedByRow.has(r));
+            const successRows = sentRows.filter(r => !failedByRow.has(r));
+            const now = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+            try {
+                const errorBuffer = await buildItemsWorkbook(buffer, failedRows, failedByRow);
+                downloadWorkbook(errorBuffer, `EmergencyJO_ErrorItems_${stamp}.xlsx`);
+
+                if (successRows.length > 0) {
+                    const successBuffer = await buildItemsWorkbook(buffer, successRows, null);
+                    setTimeout(() => downloadWorkbook(successBuffer, `EmergencyJO_SuccessItems_${stamp}.xlsx`), 600);
+                }
+
+                Swal.fire({
+                    icon: 'warning',
+                    title: "Validation Issues Found",
+                    text: successRows.length > 0
+                        ? "Nothing was imported. Two files were returned: the items with errors (please fix and upload again) and the items without errors. If the browser asks to allow multiple downloads, click Allow."
+                        : "Nothing was imported. Review on returned file and fix errors."
+                });
+            } catch (err) {
+                console.error("Error creating the result files:", err);
+                Swal.fire({
+                    icon: 'warning',
+                    title: "Validation Issues Found",
+                    text: "Some rows failed validation, but the result files could not be created."
+                });
+            }
         }
     </script>
 }
