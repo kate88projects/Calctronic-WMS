@@ -816,6 +816,7 @@
                 readyContinuos();
             }
             // test();
+                // $('#jobDoneModal').modal('show');
         });
 
 
@@ -1900,11 +1901,11 @@
             log(`Cartesian cycle end: Put Away Done.`, 'info');
             inPutAwayMove = false;
 
-            // means all is out
-            if (colNo == 3 && Number($('#left-input-tr').val()) >= 0) {
-                loadDBEnd();
-                systemStop();
-            }
+            // // means all is out
+            // if (colNo == 3 && Number($('#left-input-tr').val()) >= 0) {
+            //     loadDBEnd();
+            //     systemStop();
+            // }
 
 
             updateJson();
@@ -1991,11 +1992,11 @@
             log(`Cartesian cycle end: Put Away Done.`, 'info');
             inPutAwayMove = false;
 
-            // means all is out
-            if (colNo == 3 && Number($('#left-input-tr').val()) >= 0) {
-                loadDBEnd();
-                systemStop();
-            }
+            // // means all is out
+            // if (colNo == 3 && Number($('#left-input-tr').val()) >= 0) {
+            //     loadDBEnd();
+            //     systemStop();
+            // }
 
             updateJson();
         }
@@ -2059,7 +2060,7 @@
                     return true;
                 },
                 error: function (error) {
-                    log('End Loader :: ' + error.val, 'alert');
+                    log('End Trolley :: ' + error.val, 'alert');
                 }
             });
 
