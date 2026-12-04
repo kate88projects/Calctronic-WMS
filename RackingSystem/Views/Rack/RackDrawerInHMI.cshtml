@@ -758,6 +758,7 @@
 
         let endTask = false;
         let readyToEnd = false;
+        let endTaskPending = false;
 
         let token = '';
         let qId = 0;
@@ -906,7 +907,7 @@
                     changeTakeSlot, changePutSlot,
                 }],
                 ['Job', {
-                    qId, deviceId, qCont, colNo, endTask, readyToEnd,
+                    qId, deviceId, qCont, colNo, endTask, readyToEnd, endTaskPending,
                     totalPending, totalCompleted,
                     running, phase,
                     cartesianAutoTimer: cartesianAutoTimer ? 'set' : 'none',
@@ -1301,6 +1302,7 @@
 
             updateJson();
             readyToEnd = false;
+            endTaskPending = false;
 
             // get pending count
             getPendingCount();
@@ -1323,6 +1325,7 @@
             updateSystemStatusUI();
 
             readyToEnd = false;
+            endTaskPending = false;
 
             // get pending count
             getPendingCount();
@@ -1350,6 +1353,8 @@
         //System End Handler
         async function systemEnd() {
             if (!sharedDrawerState.systemRunning || readyToEnd) return;
+
+            endTaskPending = true;
 
             let timerInterval;
             const swalResult = await swal.fire({
@@ -1387,6 +1392,7 @@
 
             if (swalResult.dismiss && swalResult.dismiss !== Swal.DismissReason.cancel) {
                 readyToEnd = false;
+                endTaskPending = false;
                 return;
             }
 
@@ -1395,10 +1401,8 @@
                 document.getElementById('stop-btn').disabled = true;
                 document.getElementById('end-btn').disabled = true;
 
-                if (inRetrieveMove || inPutAwayMove) {
-                    log('Waiting for current job to finish before ending task...', 'info');
-                    await waitForCycleToFinish();
-                }
+                log('Waiting for current job to finish before ending task...', 'info');
+                await waitForCycleToFinish();
 
                 sharedDrawerState.systemRunning = false;
                 updateSystemStatusUI();
@@ -1413,6 +1417,7 @@
 
             } else {
                 readyToEnd = false;
+                endTaskPending = false;
             }
         }
         
@@ -1651,7 +1656,7 @@
             if (chkAutoRun.checked) {
                 // 1. if no drawer just take (reelId MUST have first cause need get actual height)
                 if (sharedDrawerState.systemRunning == true && sharedDrawerState.drawerStatus == "None" && inRetrieveMove == false && inPutAwayMove == false) {
-                    if (readyToEnd == false) {
+                    if (readyToEnd == false && endTaskPending == false) {
                         startRetrieve();
                     }
                 }
