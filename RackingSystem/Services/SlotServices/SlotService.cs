@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RackingSystem.Data;
 using RackingSystem.Data.Maintenances;
+using RackingSystem.General;
 using RackingSystem.Models;
 using RackingSystem.Models.Slot;
 using System.Drawing;
@@ -809,6 +810,7 @@ namespace RackingSystem.Services.SlotServices
                     result.errMessage = "Cannot find this slot, please refresh the list.";
                     return result;
                 }
+
                 _slot.Priority = slotReq.Priority;
                 _slot.IsActive = slotReq.IsActive;
                 //_slot.ForEmptyTray = slotReq.ForEmptyTray;
@@ -821,10 +823,13 @@ namespace RackingSystem.Services.SlotServices
                 {
                     if (slotReq.ReelCode != "")
                     {
-                        var r = _dbContext.Reel.Where(x => x.ReelCode == slotReq.ReelCode).FirstOrDefault();
-                        if (r != null)
+                        Reel? _reel = _dbContext.Reel.Where(x => x.ReelCode == slotReq.ReelCode).FirstOrDefault();
+                        if (_reel != null)
                         {
-                            _slot.Reel_Id = r.Reel_Id;
+                            _slot.Reel_Id = _reel.Reel_Id;
+                            _reel.Slot_Id = _slot.Slot_Id;
+                            _reel.StatusIdx = (int)EnumReelStatus.IsReady;
+                            _reel.Status = EnumReelStatus.IsReady.ToString();
                         }
                     }
                     else
